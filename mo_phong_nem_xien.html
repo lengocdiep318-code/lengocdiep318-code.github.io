@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mô phỏng Chuyển động Ném Xiên</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            min-height: 100vh;
+            background-color: #f0f2f5;
+            margin: 0;
+            color: #333;
+        }
+        h1 {
+            color: #0056b3;
+        }
+        #simulationContainer {
+            border: 2px solid #ccc;
+            border-radius: 8px;
+            padding: 20px;
+            background-color: #ffffff;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        }
+        canvas {
+            background-color: #fff;
+            border: 1px solid #ddd;
+            display: block;
+            margin: 0 auto 20px;
+        }
+        .controls {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            width: 800px;
+        }
+        .control-group {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+        label {
+            min-width: 150px;
+            font-weight: bold;
+        }
+        input[type="range"] {
+            flex-grow: 1;
+            cursor: pointer;
+        }
+        button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            color: white;
+            font-size: 16px;
+            cursor: pointer;
+            transition: background-color 0.3s;
+        }
+        #startButton {
+            background-color: #28a745;
+        }
+        #startButton:hover {
+            background-color: #218838;
+        }
+        #resetButton {
+            background-color: #dc3545;
+        }
+        #resetButton:hover {
+            background-color: #c82333;
+        }
+        #results {
+            margin-top: 15px;
+            font-size: 18px;
+            font-weight: bold;
+            color: #0056b3;
+            min-height: 25px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="simulationContainer">
+        <h1>Mô phỏng Chuyển động Ném Xiên của Quả Pháo</h1>
+        <canvas id="projectileCanvas" width="800" height="400"></canvas>
+        <div class="controls">
+            <div class="control-group">
+                <label for="v0Slider">Vận tốc ban đầu ($v_0$): <span id="v0Value">50</span> m/s</label>
+                <input type="range" id="v0Slider" min="10" max="100" value="50">
+            </div>
+            <div class="control-group">
+                <label for="alphaSlider">Góc bắn ($\alpha$): <span id="alphaValue">45</span>°</label>
+                <input type="range" id="alphaSlider" min="1" max="89" value="45">
+            </div>
+            <div class="control-group">
+                <label for="hSlider">Độ cao ban đầu (h): <span id="hValue">0</span> m</label>
+                <input type="range" id="hSlider" min="0" max="150" value="0">
+            </div>
+            <div class="control-group">
+                <button id="startButton">Start</button>
+                <button id="resetButton">Reset</button>
+            </div>
+        </div>
+        <div id="results">
+            Tầm xa (R): 
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('projectileCanvas');
+        const ctx = canvas.getContext('2d');
+        const v0Slider = document.getElementById('v0Slider');
+        const alphaSlider = document.getElementById('alphaSlider');
+        const hSlider = document.getElementById('hSlider');
+        const v0ValueSpan = document.getElementById('v0Value');
+        const alphaValueSpan = document.getElementById('alphaValue');
+        const hValueSpan = document.getElementById('hValue');
+        const startButton = document.getElementById('startButton');
+        const resetButton = document.getElementById('resetButton');
+        const resultsDiv = document.getElementById('results');
+
+        const g = 9.81;
+        const cannonWidth = 60;
+        const cannonHeight = 20;
+        const pivotX = 30; // Vị trí tâm xoay của pháo, giữ làm hằng số
+        let v0 = parseFloat(v0Slider.value);
+        let alpha = parseFloat(alphaSlider.value);
+        let h = parseFloat(hSlider.value);
+        let animationId;
+        let isRunning = false;
+        let finalRangeData = null;
+        
+        let x, y, t;
+
+        function drawCannon() {
+            ctx.save();
+            if (h > 0) {
+                ctx.fillStyle = '#a0522d';
+                ctx.fillRect(pivotX - 25, canvas.height - h, 50, h);
+                ctx.fillStyle = '#8B4513';
+                ctx.fillRect(pivotX - 25, canvas.height - h, 50, 5);
+            }
+            ctx.translate(pivotX, canvas.height - h);
+            ctx.fillStyle = '#5A5A5A';
+            ctx.fillRect(-25, 0, 70, 15);
+            ctx.fillStyle = '#444';
+            ctx.beginPath();
+            ctx.arc(0, 10, 15, 0, Math.PI * 2);
+            ctx.arc(50, 10, 15, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#0056b3';
+            ctx.font = 'bold 14px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText(`${alpha}°`, 25, 35);
+            ctx.save();
+            ctx.rotate(-alpha * Math.PI / 180);
+            ctx.fillStyle = '#333';
+            ctx.fillRect(0, -cannonHeight / 2, cannonWidth, cannonHeight);
+            ctx.restore();
+            ctx.restore();
+        }
+
+        function drawCannonball(x_pos, y_pos) {
+            ctx.beginPath();
+            ctx.arc(x_pos, y_pos, 7, 0, Math.PI * 2);
+            ctx.fillStyle = 'black';
+            ctx.fill();
+            ctx.closePath();
+        }
+
+        function drawRangeText() {
+            if (finalRangeData) {
+                ctx.fillStyle = '#0056b3';
+                ctx.font = 'bold 16px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText(`R = ${finalRangeData.range} m`, finalRangeData.x, finalRangeData.y - 15);
+            }
+        }
+
+        function resetSimulation() {
+            if (animationId) {
+                cancelAnimationFrame(animationId);
+            }
+            isRunning = false;
+            finalRangeData = null;
+            startButton.disabled = false;
+            v0Slider.disabled = false;
+            alphaSlider.disabled = false;
+            hSlider.disabled = false;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            drawCannon();
+            resultsDiv.textContent = 'Tầm xa (R): ';
+        }
+        
+        // =================================================================
+        // HÀM startSimulation VÀ animate ĐÃ ĐƯỢC SỬA LỖI VÀ TỐI ƯU
+        // =================================================================
+        function startSimulation() {
+            if (isRunning) return;
+            resetSimulation();
+            isRunning = true;
+            startButton.disabled = true;
+            v0Slider.disabled = true;
+            alphaSlider.disabled = true;
+            hSlider.disabled = true;
+            
+            const alphaRad = alpha * Math.PI / 180;
+            const v0x = v0 * Math.cos(alphaRad);
+            const v0y = v0 * Math.sin(alphaRad);
+
+            // Tính toán điểm bắt đầu của quả pháo (đầu nòng)
+            const startX = pivotX + cannonWidth * Math.cos(alphaRad);
+            const startY = h + cannonWidth * Math.sin(alphaRad);
+
+            t = 0;
+            let startTime = null;
+
+            function animate(timestamp) {
+                if (!startTime) startTime = timestamp;
+                const elapsedTime = (timestamp - startTime) / 100;
+                t = elapsedTime;
+
+                // x, y là quãng đường bay được tính từ điểm 0
+                x = v0x * t;
+                y = v0y * t - 0.5 * g * t * t;
+
+                // Tọa độ thực trên canvas = điểm bắt đầu + quãng đường bay được
+                const canvasX = startX + x;
+                const canvasY = canvas.height - (startY + y);
+                
+                // Luôn xóa và vẽ lại mọi thứ trong mỗi khung hình
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                drawCannon(); // Sửa lỗi: Luôn vẽ lại khẩu pháo
+                drawCannonball(canvasX, canvasY);
+                drawRangeText();
+
+                // Điều kiện chạm đất
+                if ((startY + y) <= 0 || canvasX > canvas.width) {
+                    cancelAnimationFrame(animationId);
+                    
+                    // Tầm xa là quãng đường đi được theo phương X
+                    const range = startX - pivotX + x;
+                    resultsDiv.textContent = `Tầm xa (R): ${range.toFixed(2)} m`;
+                    
+                    finalRangeData = {
+                        range: range.toFixed(2),
+                        x: canvasX,
+                        y: canvas.height
+                    };
+                    drawRangeText();
+
+                    isRunning = false;
+                    startButton.disabled = false;
+                    return;
+                }
+                
+                animationId = requestAnimationFrame(animate);
+            }
+            animationId = requestAnimationFrame(animate);
+        }
+        
+        v0Slider.addEventListener('input', () => {
+            v0 = parseFloat(v0Slider.value);
+            v0ValueSpan.textContent = v0;
+        });
+        alphaSlider.addEventListener('input', () => {
+            alpha = parseFloat(alphaSlider.value);
+            alphaValueSpan.textContent = alpha;
+            resetSimulation();
+        });
+        hSlider.addEventListener('input', () => {
+            h = parseFloat(hSlider.value);
+            hValueSpan.textContent = h;
+            resetSimulation();
+        });
+        startButton.addEventListener('click', startSimulation);
+        resetButton.addEventListener('click', resetSimulation);
+        window.onload = resetSimulation;
+    </script>
+
+</body>
+</html>
